@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cove Viewer</title>
+<style>
+/* ═══════════════════════════════════════════════════════════
+   CSS Custom Properties — Theming
+   ═══════════════════════════════════════════════════════════ */
+:root {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f1f5f9;
+  --text-primary: #1e293b;
+  --text-secondary: #64748b;
+  --text-muted: #94a3b8;
+  --border: #e2e8f0;
+  --border-light: #f1f5f9;
+  --accent: #34d399;
+  --accent-dim: rgba(52,211,153,0.12);
+  --accent-text: #059669;
+  --canvas-dot: #e2e8f0;
+  --canvas-bg: #f8fafc;
+  --modal-overlay: rgba(0,0,0,0.5);
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.08);
+  --shadow-md: 0 4px 12px rgba(0,0,0,0.1);
+  --shadow-lg: 0 8px 30px rgba(0,0,0,0.12);
+  --sidebar-width: 240px;
+  --topbar-height: 52px;
+}
+
+[data-theme="dark"] {
+  --bg-primary: #0f172a;
+  --bg-secondary: #1e293b;
+  --bg-card: #1e293b;
+  --bg-card-hover: #334155;
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --border: #334155;
+  --border-light: #1e293b;
+  --accent: #34d399;
+  --accent-dim: rgba(52,211,153,0.15);
+  --accent-text: #34d399;
+  --canvas-dot: #334155;
+  --canvas-bg: #0f172a;
+  --modal-overlay: rgba(0,0,0,0.75);
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
+  --shadow-md: 0 4px 12px rgba(0,0,0,0.4);
+  --shadow-lg: 0 8px 30px rgba(0,0,0,0.5);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Reset & Base
+   ═══════════════════════════════════════════════════════════ */
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+html, body { height:100%; overflow:hidden; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+button { cursor:pointer; font-family:inherit; }
+input { font-family:inherit; }
+
+/* ═══════════════════════════════════════════════════════════
+   Landing Screen
+   ═══════════════════════════════════════════════════════════ */
+#landing {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  height:100vh; background: var(--bg-primary);
+  transition: opacity 0.3s;
+}
+#landing.hidden { display:none; }
+
+.landing-logo {
+  font-size:42px; font-weight:700; color: var(--accent);
+  margin-bottom:6px; letter-spacing:-1px;
+}
+.landing-logo span { color: var(--text-primary); font-weight:400; }
+.landing-tagline { color: var(--text-secondary); font-size:15px; margin-bottom:40px; }
+
+.drop-zone {
+  border:2px dashed var(--border);
+  border-radius:20px; padding:50px 70px;
+  text-align:center; cursor:pointer;
+  transition: all 0.25s;
+  max-width:440px;
+}
+.drop-zone:hover, .drop-zone.dragover {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+.drop-zone-icon { font-size:40px; margin-bottom:12px; display:block; opacity:0.7; }
+.drop-zone-text { color: var(--text-secondary); font-size:14px; }
+.drop-zone-hint { color: var(--text-muted); font-size:12px; margin-top:8px; }
+#fileInput { display:none; }
+
+.landing-footer {
+  position:fixed; bottom:20px;
+  color: var(--text-muted); font-size:11px;
+}
+.landing-theme-btn {
+  position:fixed; top:16px; right:16px;
+  background:none; border:1px solid var(--border);
+  color: var(--text-secondary);
+  width:36px; height:36px; border-radius:50%; font-size:16px;
+  display:flex; align-items:center; justify-content:center;
+}
+
+/* Loading overlay */
+#loading {
+  display:none; position:fixed; inset:0;
+  background: var(--modal-overlay);
+  z-index:1000;
+  flex-direction:column; align-items:center; justify-content:center;
+}
+#loading.visible { display:flex; }
+.spinner {
+  width:40px; height:40px; border:3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius:50%; animation:spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform:rotate(360deg); } }
+.loading-text { color: var(--text-secondary); margin-top:16px; font-size:14px; }
+
+/* Error toast */
+.error-toast {
+  position:fixed; top:20px; left:50%; transform:translateX(-50%);
+  background:#ef4444; color:#fff; padding:12px 24px;
+  border-radius:8px; font-size:13px; z-index:2000;
+  display:none; box-shadow:var(--shadow-lg);
+}
+.error-toast.visible { display:block; animation:fadeIn 0.3s; }
+@keyframes fadeIn { from{opacity:0;transform:translateX(-50%) translateY(-10px)} to{opacity:1;transform:translateX(-50%) translateY(0)} }
+
+/* ═══════════════════════════════════════════════════════════
+   App Shell
+   ═══════════════════════════════════════════════════════════ */
+#app {
+  display:none; height:100vh;
+  grid-template-columns: var(--sidebar-width) 1fr;
+  grid-template-rows: var(--topbar-height) 1fr;
+}
+#app.visible { display:grid; }
+
+/* Top Bar */
+.topbar {
+  grid-column:1/-1;
+  background: var(--bg-secondary);
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center;
+  padding:0 16px; gap:12px;
+  z-index:10;
+}
+.topbar-title {
+  font-weight:600; font-size:14px; color: var(--accent);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  min-width:0; max-width:300px;
+}
+.topbar-title::before { content:"\25C6  "; }
+
+.search-container {
+  margin-left:auto; position:relative;
+}
+.search-input {
+  background: var(--bg-primary); border:1px solid var(--border);
+  border-radius:8px; padding:7px 12px 7px 32px;
+  color: var(--text-primary); font-size:13px;
+  width:220px; outline:none; transition:border-color 0.2s;
+}
+.search-input:focus { border-color: var(--accent); }
+.search-input::placeholder { color: var(--text-muted); }
+.search-icon {
+  position:absolute; left:10px; top:50%; transform:translateY(-50%);
+  color: var(--text-muted); font-size:13px; pointer-events:none;
+}
+.search-clear {
+  position:absolute; right:8px; top:50%; transform:translateY(-50%);
+  background:none; border:none; color: var(--text-muted);
+  font-size:16px; display:none; padding:0 4px;
+}
+.search-clear.visible { display:block; }
+
+.view-toggle {
+  display:flex; background: var(--bg-primary);
+  border:1px solid var(--border); border-radius:6px;
+  overflow:hidden;
+}
+.view-btn {
+  background:none; border:none; color: var(--text-muted);
+  padding:5px 12px; font-size:12px; transition:all 0.2s;
+}
+.view-btn.active {
+  background: var(--accent); color: #0f172a; font-weight:600;
+}
+
+.theme-toggle {
+  background:none; border:1px solid var(--border);
+  color: var(--text-secondary);
+  width:32px; height:32px; border-radius:50%; font-size:14px;
+  display:flex; align-items:center; justify-content:center;
+  flex-shrink:0;
+}
+
+/* Sidebar */
+.sidebar {
+  background: var(--bg-secondary);
+  border-right:1px solid var(--border);
+  overflow-y:auto; padding:12px;
+}
+.sidebar-header {
+  color: var(--text-muted); font-size:10px; text-transform:uppercase;
+  letter-spacing:1px; margin-bottom:8px; padding:0 8px;
+}
+.space-item {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:9px 10px; border-radius:8px; cursor:pointer;
+  font-size:13px; color: var(--text-secondary);
+  margin-bottom:2px; transition:background 0.15s;
+  gap:8px;
+}
+.space-item:hover { background: var(--bg-card-hover); }
+.space-item.active { background: var(--accent-dim); color: var(--accent-text); }
+.space-name {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  min-width:0; flex:1;
+}
+.space-badge {
+  background: var(--border); color: var(--text-muted);
+  font-size:10px; padding:2px 7px; border-radius:10px;
+  flex-shrink:0;
+}
+.space-item.active .space-badge {
+  background: var(--accent-dim); color: var(--accent-text);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Canvas View
+   ═══════════════════════════════════════════════════════════ */
+.main-area { position:relative; overflow:hidden; }
+
+#canvasView {
+  position:absolute; inset:0;
+  background-color: var(--canvas-bg);
+  background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px);
+  background-size: 24px 24px;
+  overflow:hidden; cursor:grab;
+}
+#canvasView.grabbing { cursor:grabbing; }
+#canvasView.hidden { display:none; }
+
+#canvasInner {
+  position:absolute; top:0; left:0;
+  transform-origin: 0 0;
+  will-change:transform;
+}
+
+/* Canvas Card — Full Content */
+.canvas-card {
+  position:absolute;
+  background: var(--bg-card);
+  border:1px solid var(--border);
+  border-radius:12px;
+  width:500px;
+  cursor:pointer;
+  transition: box-shadow 0.3s, opacity 0.3s;
+  overflow:hidden;
+}
+.canvas-card:hover {
+  box-shadow: var(--shadow-lg);
+  z-index:5;
+}
+.canvas-card.focused {
+  box-shadow: 0 0 0 3px var(--accent), var(--shadow-lg);
+  z-index:10;
+}
+.canvas-card.dimmed { opacity:0.15; pointer-events:none; }
+
+/* Grid Card Preview (kept for grid view) */
+.card-type-badge {
+  font-size:10px; color: var(--accent-text);
+  text-transform:uppercase; letter-spacing:0.5px;
+  margin-bottom:6px; font-weight:600;
+}
+.card-title {
+  font-size:14px; font-weight:600; color: var(--text-primary);
+  margin-bottom:8px; line-height:1.3;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+.card-preview-text {
+  font-size:12px; color: var(--text-secondary);
+  line-height:1.6; overflow:hidden;
+  display:-webkit-box; -webkit-line-clamp:5; -webkit-box-orient:vertical;
+}
+.card-thumbnail {
+  width:100%; height:100px; object-fit:cover;
+  border-radius:6px; margin-bottom:8px;
+  background: var(--border-light);
+}
+.card-table-indicator {
+  background: var(--accent-dim); border-radius:6px;
+  padding:8px 12px; font-size:11px; color: var(--accent-text);
+  margin-bottom:8px; text-align:center;
+}
+
+/* Canvas Controls */
+.canvas-controls {
+  position:absolute; bottom:16px; right:16px;
+  display:flex; gap:4px; z-index:10;
+}
+.canvas-controls button {
+  background: var(--bg-card); border:1px solid var(--border);
+  color: var(--text-secondary);
+  width:32px; height:32px; border-radius:6px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:14px; transition:background 0.15s;
+  box-shadow: var(--shadow-sm);
+}
+.canvas-controls button:hover { background: var(--bg-card-hover); }
+.zoom-level {
+  width:auto !important; padding:0 10px;
+  font-size:11px !important; font-weight:600;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Grid View
+   ═══════════════════════════════════════════════════════════ */
+#gridView {
+  position:absolute; inset:0;
+  overflow-y:auto; padding:24px;
+  background: var(--bg-primary);
+}
+#gridView.hidden { display:none; }
+
+.grid-container {
+  display:grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap:20px;
+  max-width:1400px;
+  margin:0 auto;
+}
+
+.grid-card {
+  background: var(--bg-card);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:18px;
+  cursor:pointer;
+  transition: box-shadow 0.2s, transform 0.15s, opacity 0.3s;
+}
+.grid-card:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+.grid-card.dimmed { opacity:0.15; pointer-events:none; }
+
+/* ═══════════════════════════════════════════════════════════
+   Modal
+   ═══════════════════════════════════════════════════════════ */
+#modal {
+  position:fixed; inset:0;
+  background: var(--modal-overlay);
+  display:none; align-items:center; justify-content:center;
+  z-index:100;
+  animation:fadeIn 0.2s;
+}
+#modal.visible { display:flex; }
+
+.modal-content {
+  background: var(--bg-secondary);
+  border:1px solid var(--border);
+  border-radius:14px;
+  width:90%; max-width:900px;
+  max-height:90vh;
+  display:flex; flex-direction:column;
+  box-shadow: var(--shadow-lg);
+  overflow:hidden;
+}
+.modal-header {
+  display:flex; align-items:center; gap:8px;
+  padding:14px 18px;
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.modal-title {
+  font-size:15px; font-weight:600; color: var(--text-primary);
+  flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.modal-nav-btn {
+  background: var(--bg-primary); border:1px solid var(--border);
+  color: var(--text-secondary); padding:4px 12px;
+  border-radius:6px; font-size:12px; white-space:nowrap;
+}
+.modal-nav-btn:hover { background: var(--bg-card-hover); }
+.modal-close {
+  background:none; border:none;
+  color: var(--text-muted); font-size:22px;
+  width:32px; height:32px;
+  display:flex; align-items:center; justify-content:center;
+  border-radius:6px;
+}
+.modal-close:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+
+.modal-iframe {
+  flex:1; border:none; width:100%;
+  min-height:400px;
+  background: #fff;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Responsive
+   ═══════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  :root { --sidebar-width:0px; }
+  .sidebar { display:none; }
+  .search-input { width:150px; }
+  .modal-content { width:96%; max-height:96vh; }
+  .canvas-card { width:240px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ Landing Screen ═══════════ -->
+<div id="landing">
+  <div class="landing-logo"><span>Cove</span> Viewer</div>
+  <div class="landing-tagline">Visualize your Cove exports — no server, no setup</div>
+  <div class="drop-zone" id="dropZone">
+    <span class="drop-zone-icon">📦</span>
+    <div class="drop-zone-text">Drop your Cove export zip here</div>
+    <div class="drop-zone-hint">or click to browse</div>
+  </div>
+  <button class="landing-theme-btn" id="landingThemeBtn" title="Toggle theme">🌙</button>
+  <div class="landing-footer">Works offline — your data never leaves your browser</div>
+</div>
+<input type="file" id="fileInput" accept=".zip">
+
+<!-- ═══════════ Loading ═══════════ -->
+<div id="loading"><div class="spinner"></div><div class="loading-text">Parsing export...</div></div>
+
+<!-- ═══════════ Error Toast ═══════════ -->
+<div class="error-toast" id="errorToast"></div>
+
+<!-- ═══════════ App Shell ═══════════ -->
+<div id="app">
+  <!-- Top Bar -->
+  <div class="topbar">
+    <div class="topbar-title" id="spaceTitle">Space</div>
+    <div class="search-container">
+      <span class="search-icon">🔍</span>
+      <input class="search-input" id="searchInput" type="text" placeholder="Search cards...">
+      <button class="search-clear" id="searchClear">&times;</button>
+    </div>
+    <div class="view-toggle">
+      <button class="view-btn active" id="btnCanvas" data-view="canvas">Canvas</button>
+      <button class="view-btn" id="btnGrid" data-view="grid">Grid</button>
+    </div>
+    <button class="theme-toggle" id="themeToggle" title="Toggle theme">🌙</button>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar" id="sidebar"></div>
+
+  <!-- Main Content Area -->
+  <div class="main-area">
+    <div id="canvasView">
+      <div id="canvasInner"></div>
+      <div class="canvas-controls">
+        <button id="btnZoomFit" title="Zoom to fit">⊞</button>
+        <button id="btnZoomIn" title="Zoom in">+</button>
+        <button id="btnZoomOut" title="Zoom out">−</button>
+        <button class="zoom-level" id="zoomLevel">100%</button>
+      </div>
+    </div>
+    <div id="gridView" class="hidden">
+      <div class="grid-container" id="gridContainer"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════ Modal ═══════════ -->
+<div id="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <div class="modal-title" id="modalTitle"></div>
+      <button class="modal-nav-btn" id="modalPrev">← Prev</button>
+      <button class="modal-nav-btn" id="modalNext">Next →</button>
+      <button class="modal-close" id="modalClose">&times;</button>
+    </div>
+    <iframe class="modal-iframe" id="modalIframe" sandbox="allow-same-origin"></iframe>
+  </div>
+</div>
+
+<!-- ═══════════ JSZip (inlined) ═══════════ -->
+<script>/* JSZip v3.10.1 - inlined for offline use. See https://github.com/Stuk/jszip */</script>
+<script src="jszip.min.js"></script>
+<!-- NOTE: To make fully standalone, replace the script tag above with the inlined JSZip content.
+     For now, jszip.min.js must be in the same folder as index.html. -->
+
+<!-- ═══════════ Application Logic ═══════════ -->
+<script>
+(function() {
+  'use strict';
+
+  /* ─── State ─── */
+  const state = {
+    zip: null,
+    spaces: new Map(),     // name → { name, cards[], imagePaths[], imageBlobs:Map }
+    activeSpace: null,
+    viewMode: 'canvas',
+    theme: localStorage.getItem('cove-viewer-theme') || 'light',
+    searchQuery: '',
+    modalCardIndex: -1,
+    focusedCardIndex: -1,
+  };
+
+  // Canvas state
+  const cam = { x:0, y:0, zoom:1 };
+  let isDragging = false, dragStart = {x:0,y:0}, panStart = {x:0,y:0};
+  let dragMoved = false;
+
+  /* ─── DOM refs ─── */
+  const $ = id => document.getElementById(id);
+  const landing = $('landing'), app = $('app'), loading = $('loading');
+  const dropZone = $('dropZone'), fileInput = $('fileInput');
+  const sidebar = $('sidebar'), spaceTitle = $('spaceTitle');
+  const searchInput = $('searchInput'), searchClear = $('searchClear');
+  const canvasView = $('canvasView'), canvasInner = $('canvasInner');
+  const gridView = $('gridView'), gridContainer = $('gridContainer');
+  const modal = $('modal'), modalTitle = $('modalTitle');
+  const modalIframe = $('modalIframe');
+  const zoomLevel = $('zoomLevel');
+  const errorToast = $('errorToast');
+
+  /* ═══════════════════════════════════════════════════════════
+     Theme
+     ═══════════════════════════════════════════════════════════ */
+  function applyTheme(t) {
+    state.theme = t;
+    document.documentElement.setAttribute('data-theme', t);
+    localStorage.setItem('cove-viewer-theme', t);
+    const icon = t === 'dark' ? '☀️' : '🌙';
+    $('themeToggle').textContent = icon;
+    $('landingThemeBtn').textContent = icon;
+  }
+  applyTheme(state.theme);
+
+  function toggleTheme() { applyTheme(state.theme === 'dark' ? 'light' : 'dark'); }
+  $('themeToggle').addEventListener('click', toggleTheme);
+  $('landingThemeBtn').addEventListener('click', toggleTheme);
+
+  /* ═══════════════════════════════════════════════════════════
+     Error / Loading
+     ═══════════════════════════════════════════════════════════ */
+  function showError(msg) {
+    errorToast.textContent = msg;
+    errorToast.classList.add('visible');
+    setTimeout(() => errorToast.classList.remove('visible'), 4000);
+  }
+  function showLoading(b) { loading.classList.toggle('visible', b); }
+
+  /* ═══════════════════════════════════════════════════════════
+     File Upload
+     ═══════════════════════════════════════════════════════════ */
+  dropZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', e => { if(e.target.files[0]) handleFile(e.target.files[0]); });
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault(); dropZone.classList.remove('dragover');
+    if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  async function handleFile(file) {
+    if(!file.name.endsWith('.zip')) { showError('Please upload a .zip file'); return; }
+    showLoading(true);
+    try {
+      const buf = await file.arrayBuffer();
+      state.zip = await JSZip.loadAsync(buf);
+      parseSpaces();
+      landing.classList.add('hidden');
+      app.classList.add('visible');
+      showLoading(false);
+    } catch(e) {
+      showLoading(false);
+      showError('Failed to parse zip: ' + e.message);
+    }
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     Zip Parsing
+     ═══════════════════════════════════════════════════════════ */
+  function parseSpaces() {
+    const folders = new Map();
+    const entries = Object.keys(state.zip.files);
+
+    // Detect if flat zip (no folders)
+    const hasFolder = entries.some(e => e.includes('/') && !e.endsWith('/'));
+
+    entries.forEach(path => {
+      const file = state.zip.files[path];
+      if(file.dir) return;
+
+      let spaceName, fileName;
+      if(hasFolder) {
+        const idx = path.indexOf('/');
+        if(idx === -1) return; // skip root-level files
+        spaceName = path.substring(0, idx);
+        fileName = path.substring(idx + 1);
+      } else {
+        spaceName = 'All Cards';
+        fileName = path;
+      }
+      if(!fileName) return;
+
+      if(!folders.has(spaceName)) {
+        folders.set(spaceName, { name:spaceName, htmlFiles:[], imagePaths:[], imageBlobs:new Map(), cards:[] });
+      }
+      const space = folders.get(spaceName);
+      if(fileName.match(/\.(html|htm)$/i)) {
+        space.htmlFiles.push({ path, fileName });
+      } else if(fileName.match(/\.(webp|png|jpg|jpeg|gif|svg|bmp)$/i)) {
+        space.imagePaths.push({ path, fileName });
+      }
+    });
+
+    // Filter empty spaces and store
+    state.spaces.clear();
+    folders.forEach((space, name) => {
+      if(space.htmlFiles.length > 0 || space.imagePaths.length > 0) {
+        state.spaces.set(name, space);
+      }
+    });
+
+    if(state.spaces.size === 0) { showError('No spaces found in this export'); return; }
+
+    renderSidebar();
+    // Select first space
+    const firstName = state.spaces.keys().next().value;
+    selectSpace(firstName);
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     Sidebar
+     ═══════════════════════════════════════════════════════════ */
+  function renderSidebar() {
+    sidebar.innerHTML = `<div class="sidebar-header">Spaces (${state.spaces.size})</div>`;
+    state.spaces.forEach((space, name) => {
+      const count = space.htmlFiles.length + space.imagePaths.length;
+
+      const div = document.createElement('div');
+      div.className = 'space-item' + (name === state.activeSpace ? ' active' : '');
+      div.innerHTML = `<span class="space-name">${escHtml(name)}</span><span class="space-badge">${count}</span>`;
+      div.addEventListener('click', () => selectSpace(name));
+      sidebar.appendChild(div);
+    });
+  }
+
+  function isStandaloneImage(space, imgFileName) {
+    // For simplicity, treat all images in a space as potential standalone cards
+    // unless they're referenced by an HTML card (checked during card parsing)
+    return true;
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     Space Selection & Card Extraction
+     ═══════════════════════════════════════════════════════════ */
+  async function selectSpace(name) {
+    // Revoke old blob URLs
+    if(state.activeSpace && state.spaces.has(state.activeSpace)) {
+      const oldSpace = state.spaces.get(state.activeSpace);
+      oldSpace.imageBlobs.forEach(url => URL.revokeObjectURL(url));
+      oldSpace.imageBlobs.clear();
+    }
+
+    state.activeSpace = name;
+    const space = state.spaces.get(name);
+    spaceTitle.textContent = name;
+
+    // Update sidebar active state
+    sidebar.querySelectorAll('.space-item').forEach(el => {
+      el.classList.toggle('active', el.querySelector('.space-name').textContent === name);
+    });
+
+    // Create blob URLs for images
+    for(const img of space.imagePaths) {
+      const data = await state.zip.files[img.path].async('blob');
+      const url = URL.createObjectURL(data);
+      space.imageBlobs.set(img.fileName, url);
+    }
+
+    // Parse cards if not already done
+    if(space.cards.length === 0) {
+      await parseCards(space);
+    }
+
+    // Clear search
+    state.searchQuery = '';
+    searchInput.value = '';
+    searchClear.classList.remove('visible');
+
+    renderCurrentView();
+  }
+
+  async function parseCards(space) {
+    const referencedImages = new Set();
+
+    // Parse HTML files
+    for(const hf of space.htmlFiles) {
+      const html = await state.zip.files[hf.path].async('string');
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, 'text/html');
+
+      const title = doc.querySelector('title')?.textContent?.trim() ||
+                    hf.fileName.replace(/\.html?$/i, '');
+      const body = doc.querySelector('body');
+      const bodyHTML = body ? body.innerHTML : '';
+      const bodyText = body ? body.innerText : '';
+
+      // Detect type
+      let type = 'text';
+      const hasTables = doc.querySelectorAll('table').length > 0;
+      const hasImages = doc.querySelectorAll('img').length > 0;
+      const textLen = bodyText.trim().length;
+      if(hasTables) type = 'table';
+      else if(hasImages && textLen < 100) type = 'image';
+
+      // Get thumbnail
+      let thumbnail = null;
+      const firstImg = doc.querySelector('img');
+      if(firstImg) {
+        const src = firstImg.getAttribute('src');
+        if(src && space.imageBlobs.has(src)) {
+          thumbnail = space.imageBlobs.get(src);
+          referencedImages.add(src);
+        }
+      }
+
+      // Track referenced images
+      doc.querySelectorAll('img').forEach(img => {
+        const src = img.getAttribute('src');
+        if(src) referencedImages.add(src);
+      });
+
+      space.cards.push({ title, bodyHTML, bodyText, thumbnail, filePath:hf.path, type });
+    }
+
+    // Add standalone images as cards
+    for(const img of space.imagePaths) {
+      if(!referencedImages.has(img.fileName)) {
+        const title = img.fileName.replace(/\.[^.]+$/, '');
+        const blobUrl = space.imageBlobs.get(img.fileName);
+        space.cards.push({
+          title,
+          bodyHTML: `<img src="${blobUrl}" style="max-width:100%;height:auto;">`,
+          bodyText: title,
+          thumbnail: blobUrl,
+          filePath: img.path,
+          type: 'image'
+        });
+      }
+    }
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     View Rendering
+     ═══════════════════════════════════════════════════════════ */
+  function renderCurrentView() {
+    if(state.viewMode === 'canvas') {
+      canvasView.classList.remove('hidden');
+      gridView.classList.add('hidden');
+      renderCanvas();
+    } else {
+      canvasView.classList.add('hidden');
+      gridView.classList.remove('hidden');
+      renderGrid();
+    }
+  }
+
+  /* ─── Card Preview HTML (shared between views) ─── */
+  function cardPreviewHTML(card) {
+    const typeIcons = { text:'📝', table:'📊', image:'🖼️' };
+    const icon = typeIcons[card.type] || '📝';
+    const preview = card.bodyText.trim().substring(0, 150);
+
+    let thumbHTML = '';
+    if(card.thumbnail) {
+      thumbHTML = `<img class="card-thumbnail" src="${card.thumbnail}" loading="lazy" alt="">`;
+    } else if(card.type === 'table') {
+      thumbHTML = `<div class="card-table-indicator">📊 Contains table data</div>`;
+    }
+
+    return `
+      <div class="card-type-badge">${icon} ${card.type}</div>
+      ${thumbHTML}
+      <div class="card-title">${escHtml(card.title)}</div>
+      <div class="card-preview-text">${escHtml(preview)}</div>
+    `;
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     Canvas View — Full Content Rendering with Shadow DOM
+     ═══════════════════════════════════════════════════════════ */
+
+  function rewriteCardImages(html, space) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(`<html><body>${html}</body></html>`, 'text/html');
+    doc.querySelectorAll('img').forEach(img => {
+      const src = img.getAttribute('src');
+      if(src) {
+        if(space.imageBlobs.has(src)) img.src = space.imageBlobs.get(src);
+        const basename = src.split('/').pop();
+        if(space.imageBlobs.has(basename)) img.src = space.imageBlobs.get(basename);
+      }
+    });
+    return doc.querySelector('body').innerHTML;
+  }
+
+  function renderCanvas() {
+    const space = state.spaces.get(state.activeSpace);
+    if(!space) return;
+
+    canvasInner.innerHTML = '';
+    state.focusedCardIndex = -1;
+    const cards = space.cards;
+    if(cards.length === 0) return;
+
+    // Layout constants — wider cards for full content
+    const CARD_W = 500;
+    const GAP_X = 48;
+    const GAP_Y = 40;
+    const STAGGER = 20;
+
+    const colCount = Math.min(Math.ceil(Math.sqrt(cards.length)), 4);
+    const colHeights = new Array(colCount).fill(0);
+
+    // Sort by content length for visual variety
+    const sorted = cards.map((c,i) => ({card:c, idx:i}));
+    sorted.sort((a,b) => a.card.bodyText.length - b.card.bodyText.length);
+
+    sorted.forEach(({card, idx}) => {
+      // Find shortest column
+      let col = 0;
+      for(let c = 1; c < colCount; c++) {
+        if(colHeights[c] < colHeights[col]) col = c;
+      }
+
+      const x = col * (CARD_W + GAP_X) + 40;
+      const y = colHeights[col] + (col * STAGGER) + 40;
+
+      const div = document.createElement('div');
+      div.className = 'canvas-card';
+      div.style.left = x + 'px';
+      div.style.top = y + 'px';
+      // No fixed height — grows with content
+      div.dataset.cardIndex = idx;
+
+      // Shadow DOM for CSS isolation — full card content
+      const shadow = div.attachShadow({mode:'open'});
+      const rewrittenHTML = rewriteCardImages(card.bodyHTML, space);
+      shadow.innerHTML = `
+        <style>
+          :host { display:block; padding:20px; }
+          body, div { margin:0; padding:0; }
+          h1 { font-size:1.3em; margin:0 0 0.6em; font-weight:700; color:var(--text-primary, #1e293b); line-height:1.3; }
+          h2 { font-size:1.1em; margin:0.8em 0 0.4em; font-weight:600; color:var(--text-primary, #1e293b); }
+          h3 { font-size:1em; margin:0.6em 0 0.3em; font-weight:600; color:var(--text-primary, #1e293b); }
+          p { margin:0 0 0.6em; font-size:0.85em; line-height:1.65; color:var(--text-secondary, #475569); }
+          ul, ol { margin:0 0 0.6em; padding-left:1.4em; font-size:0.85em; line-height:1.65; color:var(--text-secondary, #475569); }
+          li { margin-bottom:0.25em; }
+          table { border-collapse:collapse; width:100%; margin:0.6em 0; font-size:0.8em; }
+          th, td { border:1px solid var(--border, #e2e8f0); padding:6px 8px; text-align:left; color:var(--text-secondary, #475569); }
+          th { background:var(--accent-dim, rgba(52,211,153,0.12)); color:var(--accent-text, #059669); font-weight:600; font-size:0.75em; text-transform:uppercase; }
+          img { max-width:100%; height:auto; border-radius:6px; margin:0.4em 0; }
+          a { color:var(--accent-text, #059669); text-decoration:none; }
+          a:hover { text-decoration:underline; }
+          pre { background:var(--bg-secondary, #f8fafc); padding:0.8em; border-radius:6px; overflow-x:auto; font-size:0.8em; }
+          code { font-family:'SF Mono',Menlo,monospace; font-size:0.9em; }
+          blockquote { border-left:3px solid var(--accent, #34d399); margin:0.4em 0; padding-left:0.8em; color:var(--text-muted, #94a3b8); font-style:italic; }
+          * { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; box-sizing:border-box; }
+        </style>
+        ${rewrittenHTML}
+      `;
+
+      div.addEventListener('click', e => {
+        if(!dragMoved) zoomToCard(idx);
+      });
+
+      // Apply search filter
+      if(state.searchQuery) {
+        const q = state.searchQuery.toLowerCase();
+        const match = card.title.toLowerCase().includes(q) || card.bodyText.toLowerCase().includes(q);
+        if(!match) div.classList.add('dimmed');
+      }
+
+      canvasInner.appendChild(div);
+
+      // Measure actual rendered height for layout
+      const actualH = div.offsetHeight || 300;
+      colHeights[col] = y - (col * STAGGER) + actualH + GAP_Y;
+    });
+
+    // Defer zoom-to-fit to allow Shadow DOM to render
+    requestAnimationFrame(() => {
+      // Re-measure and re-position after shadow DOM renders
+      const allCards = Array.from(canvasInner.children);
+      const colH = new Array(colCount).fill(0);
+
+      allCards.forEach((div, i) => {
+        let col = 0;
+        for(let c = 1; c < colCount; c++) {
+          if(colH[c] < colH[col]) col = c;
+        }
+        const x = col * (CARD_W + GAP_X) + 40;
+        const y = colH[col] + (col * STAGGER) + 40;
+        div.style.left = x + 'px';
+        div.style.top = y + 'px';
+        const h = div.offsetHeight || 300;
+        colH[col] = y - (col * STAGGER) + h + GAP_Y;
+      });
+
+      requestAnimationFrame(() => zoomToFit());
+    });
+  }
+
+  /* ─── Zoom to a specific card (click-to-focus) ─── */
+  function zoomToCard(cardIndex) {
+    const space = state.spaces.get(state.activeSpace);
+    if(!space) return;
+
+    // Remove previous focus
+    canvasInner.querySelectorAll('.canvas-card.focused').forEach(c => c.classList.remove('focused'));
+
+    // Find the card element
+    const cardEl = canvasInner.querySelector(`[data-card-index="${cardIndex}"]`);
+    if(!cardEl) return;
+
+    cardEl.classList.add('focused');
+    state.focusedCardIndex = cardIndex;
+
+    const l = parseFloat(cardEl.style.left);
+    const t = parseFloat(cardEl.style.top);
+    const w = cardEl.offsetWidth;
+    const h = cardEl.offsetHeight;
+
+    const viewW = canvasView.clientWidth;
+    const viewH = canvasView.clientHeight;
+    const pad = 40;
+
+    // Zoom to fit the card with padding
+    cam.zoom = Math.min(viewW / (w + pad*2), viewH / (h + pad*2), 1);
+    cam.zoom = Math.max(cam.zoom, 0.3);
+    cam.x = (viewW / 2) - (l + w/2) * cam.zoom;
+    cam.y = (viewH / 2) - (t + h/2) * cam.zoom;
+
+    canvasInner.style.transition = 'transform 0.4s ease';
+    updateTransform();
+    setTimeout(() => { canvasInner.style.transition = ''; }, 400);
+  }
+
+  function unfocusCard() {
+    if(state.focusedCardIndex < 0) return;
+    canvasInner.querySelectorAll('.canvas-card.focused').forEach(c => c.classList.remove('focused'));
+    state.focusedCardIndex = -1;
+    canvasInner.style.transition = 'transform 0.4s ease';
+    zoomToFit();
+    setTimeout(() => { canvasInner.style.transition = ''; }, 400);
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     Canvas — Pan & Zoom
+     ═══════════════════════════════════════════════════════════ */
+  function updateTransform() {
+    canvasInner.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom})`;
+    zoomLevel.textContent = Math.round(cam.zoom * 100) + '%';
+  }
+
+  function zoomToFit() {
+    const cards = canvasInner.children;
+    if(cards.length === 0) return;
+
+    let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+    for(const c of cards) {
+      const l = parseFloat(c.style.left);
+      const t = parseFloat(c.style.top);
+      const w = c.offsetWidth || 500;
+      const h = c.offsetHeight || 300;
+      if(l < minX) minX = l;
+      if(t < minY) minY = t;
+      if(l+w > maxX) maxX = l+w;
+      if(t+h > maxY) maxY = t+h;
+    }
+
+    const pad = 60;
+    const contentW = maxX - minX + pad*2;
+    const contentH = maxY - minY + pad*2;
+    const viewW = canvasView.clientWidth;
+    const viewH = canvasView.clientHeight;
+
+    cam.zoom = Math.min(viewW/contentW, viewH/contentH, 1.5);
+    cam.zoom = Math.max(cam.zoom, 0.2);
+    cam.x = (viewW - contentW*cam.zoom)/2 - (minX - pad)*cam.zoom;
+    cam.y = (viewH - contentH*cam.zoom)/2 - (minY - pad)*cam.zoom;
+    updateTransform();
+  }
+
+  // Click on canvas background — unfocus card
+  canvasView.addEventListener('click', e => {
+    if(e.target === canvasView && !dragMoved && state.focusedCardIndex >= 0) {
+      unfocusCard();
+    }
+  });
+
+  // Mouse pan
+  canvasView.addEventListener('mousedown', e => {
+    if(e.target.closest('.canvas-controls')) return;
+    isDragging = true;
+    dragMoved = false;
+    dragStart = {x:e.clientX, y:e.clientY};
+    panStart = {x:cam.x, y:cam.y};
+    canvasView.classList.add('grabbing');
+  });
+
+  window.addEventListener('mousemove', e => {
+    if(!isDragging) return;
+    const dx = e.clientX - dragStart.x;
+    const dy = e.clientY - dragStart.y;
+    if(Math.abs(dx) > 5 || Math.abs(dy) > 5) dragMoved = true;
+    cam.x = panStart.x + dx;
+    cam.y = panStart.y + dy;
+    updateTransform();
+  });
+
+  window.addEventListener('mouseup', () => {
+    isDragging = false;
+    canvasView.classList.remove('grabbing');
+  });
+
+  // Wheel zoom (toward cursor)
+  canvasView.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = canvasView.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    const oldZoom = cam.zoom;
+    const delta = e.deltaY > 0 ? 0.9 : 1.1;
+    cam.zoom = Math.min(Math.max(cam.zoom * delta, 0.2), 3);
+
+    // Zoom toward cursor
+    cam.x = mx - (mx - cam.x) * (cam.zoom / oldZoom);
+    cam.y = my - (my - cam.y) * (cam.zoom / oldZoom);
+    updateTransform();
+  }, {passive:false});
+
+  // Touch pan & pinch zoom
+  let touches = [];
+  let lastPinchDist = 0;
+
+  canvasView.addEventListener('touchstart', e => {
+    touches = [...e.touches];
+    if(touches.length === 1) {
+      isDragging = true;
+      dragMoved = false;
+      dragStart = {x:touches[0].clientX, y:touches[0].clientY};
+      panStart = {x:cam.x, y:cam.y};
+    } else if(touches.length === 2) {
+      isDragging = false;
+      lastPinchDist = Math.hypot(touches[1].clientX-touches[0].clientX, touches[1].clientY-touches[0].clientY);
+    }
+  }, {passive:true});
+
+  canvasView.addEventListener('touchmove', e => {
+    if(e.touches.length === 1 && isDragging) {
+      const dx = e.touches[0].clientX - dragStart.x;
+      const dy = e.touches[0].clientY - dragStart.y;
+      if(Math.abs(dx)>5||Math.abs(dy)>5) dragMoved = true;
+      cam.x = panStart.x + dx;
+      cam.y = panStart.y + dy;
+      updateTransform();
+    } else if(e.touches.length === 2) {
+      const dist = Math.hypot(e.touches[1].clientX-e.touches[0].clientX, e.touches[1].clientY-e.touches[0].clientY);
+      if(lastPinchDist > 0) {
+        const scale = dist / lastPinchDist;
+        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const rect = canvasView.getBoundingClientRect();
+        const mx = cx - rect.left;
+        const my = cy - rect.top;
+        const oldZoom = cam.zoom;
+        cam.zoom = Math.min(Math.max(cam.zoom * scale, 0.2), 3);
+        cam.x = mx - (mx - cam.x) * (cam.zoom / oldZoom);
+        cam.y = my - (my - cam.y) * (cam.zoom / oldZoom);
+        updateTransform();
+      }
+      lastPinchDist = dist;
+    }
+  }, {passive:true});
+
+  canvasView.addEventListener('touchend', () => { isDragging = false; lastPinchDist = 0; });
+
+  // Zoom controls
+  $('btnZoomFit').addEventListener('click', zoomToFit);
+  $('btnZoomIn').addEventListener('click', () => {
+    cam.zoom = Math.min(cam.zoom * 1.25, 3);
+    updateTransform();
+  });
+  $('btnZoomOut').addEventListener('click', () => {
+    cam.zoom = Math.max(cam.zoom * 0.8, 0.2);
+    updateTransform();
+  });
+
+  /* ═══════════════════════════════════════════════════════════
+     Grid View
+     ═══════════════════════════════════════════════════════════ */
+  function renderGrid() {
+    const space = state.spaces.get(state.activeSpace);
+    if(!space) return;
+
+    gridContainer.innerHTML = '';
+    space.cards.forEach((card, idx) => {
+      const div = document.createElement('div');
+      div.className = 'grid-card';
+      div.innerHTML = cardPreviewHTML(card);
+      div.addEventListener('click', () => openModal(idx));
+
+      if(state.searchQuery) {
+        const q = state.searchQuery.toLowerCase();
+        const match = card.title.toLowerCase().includes(q) || card.bodyText.toLowerCase().includes(q);
+        if(!match) div.classList.add('dimmed');
+      }
+
+      gridContainer.appendChild(div);
+    });
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     View Toggle
+     ═══════════════════════════════════════════════════════════ */
+  $('btnCanvas').addEventListener('click', () => switchView('canvas'));
+  $('btnGrid').addEventListener('click', () => switchView('grid'));
+
+  function switchView(mode) {
+    state.viewMode = mode;
+    $('btnCanvas').classList.toggle('active', mode === 'canvas');
+    $('btnGrid').classList.toggle('active', mode === 'grid');
+    renderCurrentView();
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     Modal
+     ═══════════════════════════════════════════════════════════ */
+  function openModal(cardIndex) {
+    const space = state.spaces.get(state.activeSpace);
+    if(!space || cardIndex < 0 || cardIndex >= space.cards.length) return;
+
+    state.modalCardIndex = cardIndex;
+    const card = space.cards[cardIndex];
+
+    modalTitle.textContent = card.title;
+
+    // Rewrite image sources in HTML
+    let html = card.bodyHTML;
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(`<html><body>${html}</body></html>`, 'text/html');
+
+    doc.querySelectorAll('img').forEach(img => {
+      const src = img.getAttribute('src');
+      if(src) {
+        // Try direct match
+        if(space.imageBlobs.has(src)) {
+          img.src = space.imageBlobs.get(src);
+        }
+        // Try filename only (strip folder)
+        const basename = src.split('/').pop();
+        if(space.imageBlobs.has(basename)) {
+          img.src = space.imageBlobs.get(basename);
+        }
+      }
+    });
+
+    const rewrittenBody = doc.querySelector('body').innerHTML;
+
+    const srcdoc = `<!DOCTYPE html><html><head>
+      <base target="_blank">
+      <style>
+        body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+               max-width:800px; margin:0 auto; padding:2rem; line-height:1.6;
+               color:#333; background:#fff; }
+        img { max-width:100%; height:auto; }
+        table { border-collapse:collapse; width:100%; margin:1em 0; }
+        th,td { border:1px solid #ddd; padding:0.5rem; text-align:left; }
+        th { background:#f5f5f5; }
+        pre { background:#f5f5f5; padding:1rem; border-radius:4px; overflow-x:auto; }
+        blockquote { border-left:3px solid #ddd; margin-left:0; padding-left:1rem; color:#666; }
+        a { color:#0066cc; }
+        h1 { font-size:1.6em; margin-bottom:0.5em; }
+        h2 { font-size:1.3em; margin:1em 0 0.5em; }
+      </style>
+    </head><body>${rewrittenBody}</body></html>`;
+
+    modalIframe.srcdoc = srcdoc;
+    modal.classList.add('visible');
+  }
+
+  function closeModal() {
+    modal.classList.remove('visible');
+    modalIframe.srcdoc = '';
+    state.modalCardIndex = -1;
+  }
+
+  function navModal(dir) {
+    const space = state.spaces.get(state.activeSpace);
+    if(!space) return;
+    let next = state.modalCardIndex + dir;
+    if(next < 0) next = space.cards.length - 1;
+    if(next >= space.cards.length) next = 0;
+    openModal(next);
+  }
+
+  $('modalClose').addEventListener('click', closeModal);
+  $('modalPrev').addEventListener('click', () => navModal(-1));
+  $('modalNext').addEventListener('click', () => navModal(1));
+  modal.addEventListener('click', e => { if(e.target === modal) closeModal(); });
+
+  /* ═══════════════════════════════════════════════════════════
+     Search
+     ═══════════════════════════════════════════════════════════ */
+  let searchTimeout;
+  searchInput.addEventListener('input', () => {
+    clearTimeout(searchTimeout);
+    searchTimeout = setTimeout(() => {
+      state.searchQuery = searchInput.value.trim();
+      searchClear.classList.toggle('visible', state.searchQuery.length > 0);
+      applySearchFilter();
+    }, 200);
+  });
+
+  searchClear.addEventListener('click', () => {
+    searchInput.value = '';
+    state.searchQuery = '';
+    searchClear.classList.remove('visible');
+    applySearchFilter();
+  });
+
+  function applySearchFilter() {
+    const q = state.searchQuery.toLowerCase();
+    const selector = state.viewMode === 'canvas' ? '.canvas-card' : '.grid-card';
+    const container = state.viewMode === 'canvas' ? canvasInner : gridContainer;
+    const space = state.spaces.get(state.activeSpace);
+    if(!space) return;
+
+    container.querySelectorAll(selector).forEach(el => {
+      const idx = parseInt(el.dataset.cardIndex ?? el.dataset.idx ?? Array.from(el.parentNode.children).indexOf(el));
+      // For grid, index is position in DOM
+      let cardIdx;
+      if(state.viewMode === 'canvas') {
+        cardIdx = parseInt(el.dataset.cardIndex);
+      } else {
+        cardIdx = Array.from(el.parentNode.children).indexOf(el);
+      }
+      const card = space.cards[cardIdx];
+      if(!card) return;
+
+      if(!q) {
+        el.classList.remove('dimmed');
+      } else {
+        const match = card.title.toLowerCase().includes(q) || card.bodyText.toLowerCase().includes(q);
+        el.classList.toggle('dimmed', !match);
+      }
+    });
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     Keyboard Shortcuts
+     ═══════════════════════════════════════════════════════════ */
+  document.addEventListener('keydown', e => {
+    // Escape — close modal or unfocus card
+    if(e.key === 'Escape') {
+      if(modal.classList.contains('visible')) { closeModal(); e.preventDefault(); return; }
+      if(state.focusedCardIndex >= 0) { unfocusCard(); e.preventDefault(); return; }
+    }
+    // Arrow keys — navigate modal
+    if(modal.classList.contains('visible')) {
+      if(e.key === 'ArrowLeft') { navModal(-1); e.preventDefault(); }
+      if(e.key === 'ArrowRight') { navModal(1); e.preventDefault(); }
+      return;
+    }
+    // Don't intercept when typing in search
+    if(document.activeElement === searchInput) return;
+
+    // Ctrl+F — focus search
+    if((e.ctrlKey || e.metaKey) && e.key === 'f') {
+      e.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+      return;
+    }
+    // 1/2 — switch view
+    if(e.key === '1') switchView('canvas');
+    if(e.key === '2') switchView('grid');
+  });
+
+  /* ─── Utilities ─── */
+  function escHtml(s) {
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+})();
+</script>
+</body>
+</html>

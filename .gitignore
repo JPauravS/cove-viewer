@@ -1,0 +1,7 @@
+# Personal data
+cove-export-all.zip
+*.zip
+
+# Build artifacts
+.superpowers/
+docs/
